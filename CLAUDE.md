@@ -59,6 +59,18 @@ sent to a third-party service.
 The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec) for
 spec-driven changes.
 
+- **Telemetry stays off.** Run every `openspec` and `npx @fission-ai/openspec`
+  command with `OPENSPEC_TELEMETRY=0`. `.claude/settings.json` sets it for
+  agent sessions; set it in your own shell too, or run
+  `openspec config set telemetry.enabled false` once on your machine.
+- If `openspec/` is missing (for example in a fork or a new project made from
+  this one), set it up before spec-driven work:
+  `OPENSPEC_TELEMETRY=0 npx -y @fission-ai/openspec@latest init --tools claude --scope project --no-animation`.
+  Then describe the current behaviour as baseline specs in `openspec/specs/`
+  and add project context to `openspec/config.yaml`.
+- To refresh the generated agent skills after an OpenSpec upgrade, run
+  `OPENSPEC_TELEMETRY=0 npx -y @fission-ai/openspec@latest update`.
+
 - `openspec/specs/<capability>/spec.md` holds the current, shipped behaviour.
 - A change that alters behaviour starts as a proposal in
   `openspec/changes/<change-name>/` with `proposal.md`, `design.md`,
