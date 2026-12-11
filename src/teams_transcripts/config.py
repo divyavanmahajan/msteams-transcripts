@@ -58,6 +58,7 @@ class Settings:
         else _default_profile_dir()
     )
     browser_exe: str = field(default_factory=lambda: os.environ.get("TT_BROWSER_EXE", ""))
+    retries: int = field(default_factory=lambda: int(os.environ.get("TT_RETRIES", "5")))
     state_dir: Path = field(
         default_factory=lambda: Path(os.environ["TT_STATE_DIR"]).expanduser()
         if os.environ.get("TT_STATE_DIR")
@@ -73,12 +74,19 @@ class Settings:
         """Where the rows printed by the last `list` run are cached."""
         return self.state_dir / "last_list.json"
 
+    @property
+    def checked_cache(self) -> Path:
+        """Where the results of meeting-content checks are cached between runs."""
+        return self.state_dir / "checked.json"
+
 
 SETTINGS = Settings()
 
 
-def configure(port: int | None = None, profile: str = "", browser: str = "") -> Settings:
+def configure(port: int | None = None, profile: str = "", browser: str = "", retries: int | None = None) -> Settings:
     """Apply command-line overrides to the process-wide settings."""
+    if retries is not None:
+        SETTINGS.retries = max(0, retries)
     if port:
         SETTINGS.cdp_port = port
     if profile:

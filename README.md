@@ -10,7 +10,7 @@ can save to a file.
 
 ```powershell
 uvx msteams-transcripts browser
-uvx msteams-transcripts list --from 2026-09-01 --to today
+uvx msteams-transcripts list --from 2026-09-01
 uvx msteams-transcripts get 3 --details
 ```
 
@@ -70,8 +70,10 @@ separate one is used.
 **2. See what is available.**
 
 ```powershell
-uvx msteams-transcripts list --from 2026-09-01 --to today
+uvx msteams-transcripts list --from 2026-09-01
 ```
+
+`--to` defaults to `today`.
 
 ```
   #  Start (UTC)       Subject                                            Organizer
@@ -84,6 +86,13 @@ uvx msteams-transcripts list --from 2026-09-01 --to today
 The first run takes 30 to 60 seconds while Teams loads and issues its tokens;
 later runs in the same browser session are quicker. Rows are transcripts rather
 than meetings, so a recurring meeting recorded twice appears twice.
+
+To see only some meetings, filter by title. Both options are case-insensitive
+regular expressions that can match anywhere in the subject:
+
+```powershell
+uvx msteams-transcripts list --from 2026-01-01 --title "architecture review" --exclude "cancelled"
+```
 
 **3. Download one transcript with the meeting details.**
 
@@ -133,24 +142,55 @@ This path does not touch the calendar and finishes in a few seconds.
 
 ```powershell
 uvx msteams-transcripts batch --from 2026-09-01 --to 2026-09-30 --details -o C:\Archive\teams
+uvx msteams-transcripts batch --from 2026-01-01 --title "steering group" --skip-existing
 uvx msteams-transcripts batch --from 2026-09-01 --to 2026-09-30 --only 3,7,12
 ```
 
-Files with the same name are overwritten. Batch ends with a count of what was
-downloaded and what failed.
+Files with the same name are overwritten, unless you pass `--skip-existing`:
+then a transcript whose files all exist is not downloaded again, so you can run
+the same batch many times. Batch ends with a count of what was downloaded,
+skipped and failed.
 
 **6. Skipping the "Stay better connected with the Teams desktop app" popup**
 when you open recap links yourself: change `/l/meetingrecap?` in the address to
 `/_#/l/meetingrecap?`. That form opens the web client directly. The tool
 already uses it internally.
 
+## Long date ranges and rate limits
+
+`list` and `batch` send one meeting-content request for each past online
+meeting in the range. Over many months, Teams answers some of these with
+HTTP 429 (too many requests). The tool handles this as follows:
+
+- **Retry.** A request refused with HTTP 429 or 503 is sent again, up to
+  `--retries` times (default 5). The wait is the `Retry-After` value from
+  Teams when there is one, else 2, 4, 8, 16, ... seconds, never more than
+  5 minutes.
+- **Filter first.** With `--title` or `--exclude`, only matching meetings are
+  checked, so fewer requests are sent.
+- **Chunks.** Meetings are checked in chunks of `--chunk-days` days (default
+  31), with progress after each chunk and a pause of `--chunk-pause` seconds
+  (default 10) after a chunk that sent requests. `--delay` adds a wait before
+  every request.
+- **Cache.** Each answer is kept in `checked.json` in the state directory. A
+  later run uses it for meetings checked at least a day after their latest
+  occurrence ended, and asks again only for the others. `--refresh` checks
+  everything again.
+- **Report.** If a meeting still could not be checked, the rows that were found
+  are printed as usual, the meetings that were not checked are named on
+  stderr, and the exit status is 3. Run the same command again later; only
+  those meetings, and new ones, are checked.
+
+In `get`, a meeting that Teams kept refusing gives a rate-limit message, not
+"No transcript was found".
+
 ## Commands
 
 ```
 msteams-transcripts browser
-msteams-transcripts list  --from YYYY-MM-DD --to YYYY-MM-DD|today [--json]
-msteams-transcripts get   <row#|recap-url|thread-id> [-d] [-f txt|json|vtt|all] [-o DIR]
-msteams-transcripts batch --from D --to D [-d] [-f FMT] [-o DIR] [--only 3,7,12]
+msteams-transcripts list  --from YYYY-MM-DD [--to YYYY-MM-DD|today] [SCAN OPTIONS] [--json]
+msteams-transcripts get   <row#|recap-url|thread-id> [-d] [-f txt|json|vtt|all] [-o DIR] [--skip-existing]
+msteams-transcripts batch --from D [--to D] [SCAN OPTIONS] [-d] [-f FMT] [-o DIR] [--only 3,7,12] [--skip-existing]
 ```
 
 | Option | Meaning |
@@ -158,9 +198,29 @@ msteams-transcripts batch --from D --to D [-d] [-f FMT] [-o DIR] [--only 3,7,12]
 | `-d`, `--details` | organizer, location, invited attendees with response status, speakers, shared files, invitation text, plus a `.meta.json` sidecar |
 | `-f`, `--format` | `txt` (default), `json` for the raw Stream document, `vtt` for WebVTT, or `all` |
 | `-o`, `--out` | output directory, `./transcripts` by default |
+| `--skip-existing` | on `get` and `batch`, do not download a transcript whose files all exist |
 | `--json` | on `list`, print the rows as JSON for scripting |
 | `--only` | on `batch`, restrict to given row numbers |
+| `--to` | on `list` and `batch`, the last day of the range; `today` by default |
+| `--title REGEX`, `--exclude REGEX` | on `list` and `batch`, keep only meetings whose subject matches, or leave out those that match (case-insensitive) |
+| `--delay SECONDS` | on `list` and `batch`, wait before each meeting check (default 0) |
+| `--chunk-days DAYS`, `--chunk-pause SECONDS` | on `list` and `batch`, check meetings in chunks of this many days (default 31; 0 for one chunk) and pause after each chunk that sent requests (default 10) |
+| `--refresh` | on `list` and `batch`, ignore the cache of checked meetings |
+| `--retries N` | before the command: retries for a request refused with HTTP 429 or 503 (default 5) |
 | `--port`, `--profile`, `--browser` | override the debugging port, profile directory or browser executable |
+
+With `--json`, stdout holds only the JSON array; progress and errors go to
+stderr. Each row has `n`, `subject`, `start` (ISO, UTC), `organizer`,
+`threadId`, `iCalUID`, `driveId`, `driveItemId`, `transcriptId`, `host` and
+`recapUrl`.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | success |
+| 1 | an error you can correct; the message says what to do |
+| 2 | invalid arguments |
+| 3 | incomplete: meetings that could not be checked, or downloads that failed |
+| 130 | interrupted |
 
 The text format is:
 
@@ -172,7 +232,9 @@ The text format is:
 
 Timestamps are offsets from the start of the recording, not wall-clock time.
 Row numbers used by `get N` come from the most recent `list`, cached in
-`~/.teams_transcripts/last_list.json`.
+`~/.teams_transcripts/last_list.json`, so they change between runs. For a
+reference that stays valid, use the row's `recapUrl` from `list --json`:
+`get "<recapUrl>"` works in any later run.
 
 ## Using it from an agent
 
@@ -205,7 +267,8 @@ Anything the user can act on raises `TranscriptError`.
 | `TT_CDP_PORT` | `9222` | browser debugging port |
 | `TT_PROFILE_DIR` | platform application-data directory | browser profile |
 | `TT_BROWSER_EXE` | Edge, then Chrome, from the usual locations | browser executable |
-| `TT_STATE_DIR` | `~/.teams_transcripts` | where the last listing is cached |
+| `TT_RETRIES` | `5` | retries for a request refused with HTTP 429 or 503 |
+| `TT_STATE_DIR` | `~/.teams_transcripts` | where the last listing and the cache of checked meetings (`checked.json`) are kept |
 
 ## Troubleshooting
 
@@ -216,6 +279,11 @@ Anything the user can act on raises `TranscriptError`.
   signed in. Sign in there, then retry.
 - **"Could not capture the meeting-content token"**: open any meeting's Recap
   tab in that window, then retry.
+- **"Teams is rate-limiting requests (HTTP 429)"**, or exit status 3 with
+  meetings that could not be checked: wait a few minutes and run the same
+  command again. Meetings already checked come from the cache. For long
+  ranges, add `--title` to check fewer meetings, or `--delay 1` to send
+  requests more slowly.
 - **HTTP 403 when listing or downloading**: the recording belongs to a tenant
   or site you cannot read. The Recap tab would be empty for you too.
 - **Not available through this tool**: the attendance report of who actually
@@ -234,8 +302,13 @@ pip install -e ".[dev]"
 python -m pytest
 ```
 
-The tests cover the pure functions in `model.py` and `formats.py` and need
-neither a browser nor the network.
+The tests cover the pure functions in `model.py` and `formats.py`, the cache in
+`cache.py`, the argument handling and the scan loop with a fake session. They
+need neither a browser nor the network.
+
+Behaviour is specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec)
+in `openspec/specs/`. A change starts as a proposal in `openspec/changes/` and
+is archived into the specs when it ships; see `CLAUDE.md`.
 
 Hatchling owns the version, read from `__version__` in
 `src/teams_transcripts/__init__.py`. To release:
