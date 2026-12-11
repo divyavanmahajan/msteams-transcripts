@@ -51,3 +51,19 @@ everything that the tests cover.
 Transcripts are meeting content belonging to the people in them. They are
 ignored by git, and they must never be committed, published in an issue, or
 sent to a third-party service.
+
+## Specifications (OpenSpec)
+
+The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec) for
+spec-driven changes.
+
+- `openspec/specs/<capability>/spec.md` holds the current, shipped behaviour.
+- A change that alters behaviour starts as a proposal in
+  `openspec/changes/<change-name>/` with `proposal.md`, `design.md`,
+  `tasks.md` and delta specs. Validate it with
+  `openspec validate <change-name> --strict`.
+- After the change is implemented, archive it with
+  `openspec archive <change-name>`; this merges the delta specs into
+  `openspec/specs/`.
+- Specs describe observable behaviour only. Never put transcript content in
+  them.
