@@ -24,11 +24,16 @@ it identifies.
 - **WHEN** the meeting-content service reports no transcript for the meeting
 - **THEN** the tool stops with the message "No transcript was found for that meeting."
 
+#### Scenario: Meeting-content service refuses
+- **WHEN** the meeting-content request fails with an HTTP status other than 404, after all retries
+- **THEN** the tool stops with a message that gives the HTTP status, not the message for a meeting without a transcript
+
 ### Requirement: Output formats and file names
 The tool SHALL write `<DIR>/<YYYY-MM-DD HHMM> - <subject>` with the extension
 `.txt` (readable text, the default), `.json` (raw document) or `.vtt` (WebVTT),
 or all three with `-f all`. The default directory SHALL be `./transcripts`.
-Files with the same name SHALL be overwritten.
+Files with the same name SHALL be overwritten, unless `--skip-existing` is
+given.
 
 #### Scenario: Default format
 - **WHEN** the user runs `get 3` with no format option
@@ -50,10 +55,29 @@ SHALL write the same data to a `.meta.json` file.
 
 ### Requirement: Batch download
 The `batch` command SHALL list the transcripts in a date range in the same way
-as `list` and download each one. `--only` SHALL limit the download to the given
-row numbers. At the end it SHALL report how many downloads succeeded and how
-many failed.
+as `list`, with the same filter, throttling, chunking and cache options, and
+download each one. `--only` SHALL limit the download to the given row numbers.
+At the end it SHALL report how many downloads succeeded, were skipped and
+failed. It SHALL exit with status 3 when a download failed or a meeting could
+not be checked.
 
 #### Scenario: One download fails
 - **WHEN** one of five downloads fails
-- **THEN** the tool continues with the others and reports 4 downloaded and 1 failed
+- **THEN** the tool continues with the others, reports 4 downloaded and 1 failed, and exits with status 3
+
+#### Scenario: Batch with a title filter
+- **WHEN** the user runs `batch --from 2026-01-01 --title "steering group"`
+- **THEN** the tool downloads only transcripts of meetings whose subject holds "steering group"
+
+### Requirement: Skip existing files
+`get` and `batch` SHALL accept `--skip-existing`. With it, the tool SHALL NOT
+download a transcript when every file that the chosen format and options would
+write already exists, and SHALL log that it skipped the transcript.
+
+#### Scenario: Run a batch again
+- **WHEN** the user runs the same `batch --skip-existing` twice
+- **THEN** the second run downloads no transcript that the first run saved, and reports them as skipped
+
+#### Scenario: Format adds a file
+- **WHEN** the `.txt` file exists and the user runs `get 3 -f all --skip-existing`
+- **THEN** the tool downloads the transcript, because the `.json` and `.vtt` files do not exist
