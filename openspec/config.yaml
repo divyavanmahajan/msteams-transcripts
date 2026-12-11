@@ -9,7 +9,7 @@ context: |
   user cannot open in the Teams Recap tab.
   Designs and tasks must work on Windows, macOS and Linux, with Python 3.10+.
   Tests must not need a browser or the network. Keep testable logic in pure
-  modules (model.py, formats.py) and all network calls in session.py.
+  modules (model.py, formats.py, cache.py) and all network calls in session.py.
   Progress goes to stderr; only the list table and --json output go to stdout.
   Transcripts are meeting content that belongs to the people in the meeting.
   Never put transcript content in specs, tests, issues or examples.

@@ -14,8 +14,8 @@ from datetime import datetime, timedelta, timezone
 
 from .browser import ensure_browser, log
 from .config import SETTINGS, TEAMS_URL
-from .errors import TranscriptError
-from .model import MCPS_RE, MT_RE, iso_z, jwt_claims, thread_id_from, web_recap_url
+from .errors import RequestFailed, TranscriptError
+from .model import MCPS_RE, MT_RE, iso_z, jwt_claims, retry_delay, thread_id_from, web_recap_url
 
 try:
     from playwright.async_api import async_playwright
@@ -25,8 +25,12 @@ except ImportError as exc:  # pragma: no cover
 FETCH_JS = """async ([url, headers]) => {
   const r = await fetch(url, {headers, credentials: 'include'});
   const text = await r.text();
-  return {status: r.status, ct: r.headers.get('content-type') || '', text};
+  return {status: r.status, ct: r.headers.get('content-type') || '',
+          retryAfter: r.headers.get('retry-after') || '', text};
 }"""
+
+# Statuses that mean "too many requests, try again later".
+RETRY_STATUSES = (429, 503)
 
 
 class TeamsSession:
@@ -149,7 +153,21 @@ class TeamsSession:
 
     # -- Teams API ----------------------------------------------------------
     async def _fetch(self, page, url: str, headers: dict) -> dict:
-        return await page.evaluate(FETCH_JS, [url, headers])
+        """One request from inside the page, retried while the service rate-limits.
+
+        Every Teams and SharePoint call goes through here, so all of them wait
+        and retry in the same way. The last response is returned whatever its
+        status; callers decide what a failure means.
+        """
+        attempt = 0
+        while True:
+            r = await page.evaluate(FETCH_JS, [url, headers])
+            if r["status"] not in RETRY_STATUSES or attempt >= SETTINGS.retries:
+                return r
+            wait = retry_delay(attempt, r.get("retryAfter", ""))
+            attempt += 1
+            log(f"  HTTP {r['status']} from {urllib.parse.urlsplit(url).netloc}; retry {attempt}/{SETTINGS.retries} in {wait:.0f}s ...")
+            await asyncio.sleep(wait)
 
     async def calendar(self, start: datetime, end: datetime) -> list[dict]:
         """Calendar events between two instants, following pagination."""
@@ -194,11 +212,16 @@ class TeamsSession:
             r = await self._fetch(page, url, {"authorization": self.tokens["mcps"]})
         if r["status"] == 404:
             data = {"resources": []}  # no recap content for this meeting
-        elif r["status"] != 200:
-            log(f"  meeting contents failed for {thread_id}: HTTP {r['status']} {r['text'][:120]}")
-            data = {"resources": []}
-        else:
+        elif r["status"] == 200:
             data = json.loads(r["text"])
+        elif r["status"] == 429:
+            raise RequestFailed(
+                f"Teams is rate-limiting requests (HTTP 429) and refused {SETTINGS.retries + 1} attempt(s) "
+                "for this meeting. Wait a few minutes, then try again.",
+                r["status"],
+            )
+        else:
+            raise RequestFailed(f"Reading the meeting contents failed: HTTP {r['status']} {r['text'][:200]}", r["status"])
         self.mcps_cache[thread_id] = data
         return data
 

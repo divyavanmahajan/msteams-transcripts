@@ -35,17 +35,29 @@ Every example below uses `uvx`. If you established a different invocation in
 step 1, substitute it and leave the arguments unchanged.
 
 ```
-uvx msteams-transcripts list  --from YYYY-MM-DD --to YYYY-MM-DD|today [--json]
-uvx msteams-transcripts get   <row#|recap-url|19:meeting_...@thread.v2> [-d] [-f txt|json|vtt|all] [-o DIR]
-uvx msteams-transcripts batch --from D --to D [-d] [-f FMT] [-o DIR] [--only 3,7,12]
+uvx msteams-transcripts list  --from YYYY-MM-DD [--to YYYY-MM-DD|today] [--title RE] [--exclude RE] [--json]
+uvx msteams-transcripts get   <row#|recap-url|19:meeting_...@thread.v2> [-d] [-f txt|json|vtt|all] [-o DIR] [--skip-existing]
+uvx msteams-transcripts batch --from D [--to D] [--title RE] [--exclude RE] [-d] [-f FMT] [-o DIR] [--only 3,7,12] [--skip-existing]
 ```
+
+`--to` defaults to `today`. `list` and `batch` also take `--delay SECONDS`,
+`--chunk-days DAYS`, `--chunk-pause SECONDS` and `--refresh`; `--retries N`
+goes before the command.
 
 - `list` prints one row per transcript; a recorded recurring meeting appears
   once per occurrence. With `--json` it prints an array of objects carrying
-  `n`, `subject`, `start` (ISO, UTC), `organizer`, `threadId`, `driveId`,
-  `driveItemId`, `transcriptId` and `host`. Prefer `--json` when picking rows
-  programmatically. Rows are cached in `~/.teams_transcripts/last_list.json`,
-  and the numbers used by `get N` always refer to the most recent `list`.
+  `n`, `subject`, `start` (ISO, UTC), `organizer`, `threadId`, `iCalUID`,
+  `driveId`, `driveItemId`, `transcriptId`, `host` and `recapUrl`. Prefer
+  `--json` when picking rows programmatically. Rows are cached in
+  `~/.teams_transcripts/last_list.json`, and the numbers used by `get N` always
+  refer to the most recent `list`. To refer to a transcript across runs, use
+  `get "<recapUrl>"` instead of a row number.
+- To select meetings by subject, use `--title` and `--exclude`
+  (case-insensitive regular expressions) on `list` or `batch`, rather than
+  filtering the JSON and calling `get` for each row. The filter also reduces
+  the number of requests.
+- `--skip-existing` on `get` and `batch` makes reruns idempotent: transcripts
+  whose files all exist are not downloaded again.
 - `get` writes `<DIR>/<YYYY-MM-DD HHMM> - <subject>.txt`, with `./transcripts`
   as the default directory. `-f all` adds the raw `.json` transcript and a `.vtt`.
 - `-d`/`--details` prepends organizer, location, invited attendees with response
@@ -54,7 +66,11 @@ uvx msteams-transcripts batch --from D --to D [-d] [-f FMT] [-o DIR] [--only 3,7
   structured.
 - A recap URL works without listing first and takes a few seconds. When the user
   pastes a link containing `driveId` and `driveItemId`, use `get "<url>"` directly.
-- Progress and errors go to stderr; the `list` table and `--json` go to stdout.
+- Progress and errors go to stderr; the `list` table and `--json` go to stdout,
+  so with `--json` stdout holds only the JSON array.
+- Exit status: 0 success, 1 an error with advice in the message, 2 invalid
+  arguments, 3 incomplete (meetings that could not be checked because of rate
+  limiting, or failed downloads). On 3, the rows printed are still valid.
 
 ## Output format to expect
 
@@ -89,6 +105,10 @@ so a room can be the most talkative "speaker" in a hybrid meeting.
   row by subject, `uvx msteams-transcripts get N -d`, then read the header for
   invitees and speakers and the body for content.
 - **"Save this recap link"**: `uvx msteams-transcripts get "<url>" -d -f all`.
+- **"Get every X meeting since January"**:
+  `uvx msteams-transcripts batch --from <date> --title "<X>" --skip-existing -d`.
+  If it exits with status 3, wait a few minutes and run the same command again;
+  only the meetings that failed are checked again.
 
 ## Failure modes and what to do
 
@@ -99,6 +119,7 @@ so a room can be the most talkative "speaker" in a hybrid meeting.
 | `Could not capture the meeting-content token` | the recap deep link did not resolve | retry; if it persists ask the user to open any meeting's Recap tab in that window, then rerun |
 | `Downloading the transcript failed: HTTP 403` | the user has no access to that recording | report it; there is nothing to fix |
 | `0 transcript(s)` | nothing recorded with a transcript in that range | widen the range, or confirm the meetings were transcribed |
+| `Teams is rate-limiting requests (HTTP 429)` or `meeting(s) could not be checked`, exit status 3 | Teams refused requests after all retries | wait a few minutes and rerun the same command; add `--title` or `--delay 1` for long ranges |
 
 Timing: the very first `uvx` call also downloads dependencies, which adds about
 a minute once. The first command in a browser session takes 30 to 60 seconds

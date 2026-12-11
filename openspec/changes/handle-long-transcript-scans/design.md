@@ -114,6 +114,11 @@ once with the stem known before the details are read, and once more if the
 details change the subject. This saves the transcript requests, and in the
 usual case also the details requests.
 
+`output_paths` appends the extension instead of using `Path.with_suffix`.
+The old code used `with_suffix`, which cut a subject such as "Release 2.1 plan"
+at the dot. Both the skip check and the download now use `output_paths`, so the
+names agree.
+
 ### Exit statuses
 
 Command functions return an exit status: 0 for success, 3 for incomplete

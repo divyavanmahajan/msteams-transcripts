@@ -29,13 +29,15 @@ src/teams_transcripts/
   browser.py   starting the dedicated browser, the debugging port
   model.py     pure functions: identifiers, dates, reference extraction
   formats.py   transcript and HTML to readable text
+  cache.py     the record of meetings already checked (checked.json)
   session.py   the attached browser and every network call
   download.py  writing transcripts and the .meta.json sidecar
   cli.py       argument parsing and the four commands
 ```
 
-Keep `model.py` and `formats.py` free of network and browser code. They hold
-everything that the tests cover.
+Keep `model.py`, `formats.py` and `cache.py` free of network and browser code.
+They hold the logic that the tests cover; the scan loop in `cli.py` is tested
+with a fake session.
 
 ## Conventions
 
